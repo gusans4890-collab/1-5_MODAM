@@ -332,7 +332,7 @@ const LOBBY_H = 4.5;
 const F2 = { floor: 3.1, slab: 2.8, z0: HALL.rear, z1: -3.2 };          // staff-only 2nd floor above the corridor
 const STAIR = { x0: 48.6, x1: 58.4, z0: -7.85, z1: -6.2, end: 58.8 };     // staff stairs in annexes at both building ends (|x|)
 // screen frame: edge to edge between the side walls (interior 13.74 m), up to 9.3 m tall; the live size follows the hall's aspect ratio
-const SCREEN = { w: 13.34, h: 9.0, y: 0.65, z: HALL.front + 0.2, wall: 13.74 };   // 20 cm black bezel to each wall
+const SCREEN = { w: 13.54, h: 9.4, y: 0.8, z: HALL.front + 0.2, wall: 13.74 };   // 10 cm black bezel to each wall
 const SCREEN_COLORS = ["#6f9cff", "#7ab6ff", "#ffb07a", "#69b7ff", "#ffb36b"];
 const EYE = 1.62;
 const VIDEOS = [                                                  // Blender open movies (embeddable)
@@ -734,7 +734,7 @@ function build() {
     white: std({ color: 0xd8d2c8, roughness: 0.35 }),
     leaf: std({ color: 0x2f4a33, roughness: 0.8 }),
     trunk: std({ color: 0x3a2a1e, roughness: 0.9 }),
-    ground: std({ color: 0x0c0c0d, roughness: 0.95 }),
+    ground: std({ color: 0x18181a, roughness: 0.85, envMapIntensity: 0.3 }),
     warm: glowMat(2.4, 1.55, 0.75),
     warmSoft: glowMat(1.1, 0.72, 0.36),
     exit: glowMat(0.25, 2.1, 0.55),
@@ -797,10 +797,10 @@ function build() {
   /* ---- ground (frame around the footprint) & slabs ---- */
   const G = 400, fx = B.x + 0.4;
   // ground top sits at -0.12 so lawns / roads / sidewalks (tops ≥ -0.04) never z-fight with it
-  box(G, 0.3, G, M.ground, 0, -0.27, B.front + 9 + G / 2);
-  box(G, 0.3, G, M.ground, 0, -0.27, B.back - 0.4 - G / 2);
-  box(G / 2, 0.3, B.front + 9 - B.back + 0.4, M.ground, -fx - G / 4, -0.27, (B.front + 9 + B.back - 0.4) / 2);
-  box(G / 2, 0.3, B.front + 9 - B.back + 0.4, M.ground, fx + G / 4, -0.27, (B.front + 9 + B.back - 0.4) / 2);
+  box(G, 0.3, G, M.ground, 0, -0.27, B.front + 9 + G / 2, { walk: true });
+  box(G, 0.3, G, M.ground, 0, -0.27, B.back - 0.4 - G / 2, { walk: true });
+  box(G / 2, 0.3, B.front + 9 - B.back + 0.4, M.ground, -fx - G / 4, -0.27, (B.front + 9 + B.back - 0.4) / 2, { walk: true });
+  box(G / 2, 0.3, B.front + 9 - B.back + 0.4, M.ground, fx + G / 4, -0.27, (B.front + 9 + B.back - 0.4) / 2, { walk: true });
   box(2 * fx, 0.3, B.front - B.back + 0.8, M.stone, 0, HALL.bot - 0.15, (B.front + B.back) / 2, { receive: false });
   box(2 * B.x, -0.1 - HALL.bot, B.front - HALL.rear, M.stone, 0, (HALL.bot - 0.1) / 2, (B.front + HALL.rear) / 2, { receive: false });
   box(2 * B.x, 0.1, B.front - HALL.rear, M.tile, 0, -0.05, (B.front + HALL.rear) / 2, { walk: true, uv: [2.4, 2.4] });
@@ -899,16 +899,43 @@ function build() {
 
     // screen with black masking + stage
     box(SCREEN.wall, SCREEN.h + 0.5, 0.1, M.screenBlack, cx, SCREEN.y, HALL.front + 0.15, { cast: false });
-    const scrMat = new THREE.MeshBasicMaterial({ map: screenTex(i) }); scrMat.color.setScalar(1.25);
+    // the screen is a giant monitor: glossy black panel (off when nothing plays) inside a graphite bezel
+    if (!M.panel) {
+      M.panel = std({ color: 0x8e8c88, roughness: 1, metalness: 0, envMapIntensity: 0.15 });   // matte projection surface (grey when unlit)
+      M.bezel = std({ color: 0x0b0b0c, roughness: 0.95, metalness: 0, envMapIntensity: 0.1 });    // black velour border
+      M.bezelLip = std({ color: 0x9a9da5, roughness: 0.25, metalness: 0.9 });
+    }
+    // wall-to-wall, stage-to-ceiling screen with a thin black border (fixed); the picture inside follows the aspect ratio
+    const BZ = (SCREEN.wall - SCREEN.w) / 2, fr = new THREE.Group(); fr.userData.dynamic = true; world.add(fr);
+    const U = new THREE.BoxGeometry(1, 1, 1), part = (mat) => { const m = new THREE.Mesh(U, mat); fr.add(m); return m; };
+    const panelMat = M.panel.clone(), panel = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), panelMat); fr.add(panel);   // per hall: grey off, black around the picture when on
+    const bT = part(M.bezel), bB = part(M.bezel), bL = part(M.bezel), bR = part(M.bezel);
+    const lT = part(M.bezelLip), lB = part(M.bezelLip), lL = part(M.bezelLip), lR = part(M.bezelLip);
+    const brand = label("MODAM", { size: 60, height: 0.11, spacing: 14, color: "#8d8f95", boost: 0.7 }); fr.add(brand);
+    const ledMat = glowMat(1.6, 0.12, 0.08, true);
+    const led = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.025, 0.01), ledMat); fr.add(led);
+    const layout = (w, h, y) => {
+      const T = y + h / 2, Bt = y - h / 2, z = SCREEN.z, bz = z + 0.03, W = w + 2 * BZ, BB = BZ + 0.04;
+      const set = (m, sx, sy, sz, x, yy, zz) => { m.scale.set(sx, sy, sz); m.position.set(cx + x, yy, zz); };
+      set(panel, w, h, 1, 0, y, z + 0.004);
+      set(bT, W, BZ, 0.16, 0, T + BZ / 2, bz); set(bB, W, BB, 0.16, 0, Bt - BB / 2, bz);
+      set(bL, BZ, h, 0.16, -(w / 2 + BZ / 2), y, bz); set(bR, BZ, h, 0.16, w / 2 + BZ / 2, y, bz);
+      set(lT, w + 0.02, 0.018, 0.02, 0, T + 0.005, z + 0.115); set(lB, w + 0.02, 0.018, 0.02, 0, Bt - 0.005, z + 0.115);
+      set(lL, 0.018, h, 0.02, -(w / 2 + 0.005), y, z + 0.115); set(lR, 0.018, h, 0.02, w / 2 + 0.005, y, z + 0.115);
+      brand.position.set(cx, Bt - 0.14, z + 0.12); led.position.set(cx + w / 2 - 0.25, Bt - 0.14, z + 0.12);
+    };
+    layout(SCREEN.w, SCREEN.h, SCREEN.y); [lT, lB, lL, lR, brand, led].forEach((m) => { m.visible = false; });
+    const scrMat = new THREE.MeshBasicMaterial({ map: null }); scrMat.visible = false;             // picture layer: only shown while a PC share plays
     const screen = new THREE.Mesh(new THREE.PlaneGeometry(SCREEN.w, SCREEN.h), scrMat);
-    screen.position.set(cx, SCREEN.y, SCREEN.z); world.add(screen);
-    screens[i] = { mesh: screen, cx, still: scrMat.map };
+    screen.position.set(cx, SCREEN.y, SCREEN.z + 0.01); world.add(screen);
+    screens[i] = { mesh: screen, cx, still: null, led: ledMat, layout, panelMat };
     box(HALL.w - 0.3, 0.5, 1.4, M.black, cx, HALL.pit + 0.25, HALL.front + 0.85);
     box(HALL.w - 0.3, 0.03, 0.04, M.warmSoft, cx, HALL.pit + 0.51, HALL.front + 1.56, { cast: false });
     const spill = new THREE.PointLight(SCREEN_COLORS[i], 2.4, 34, 2); spill.position.set(cx, -1.2, -30.5); world.add(spill);
-    animated.push((t) => { spill.intensity = 2.2 + Math.sin(t * 1.3 + i) * 0.35 + Math.sin(t * 3.1 + i * 2) * 0.15; });
+    let spillK = 0;                                                       // screen glow only while something is on
+    animated.push((t) => { spillK += ((mediaByHall[i] ? 1 : 0.06) - spillK) * 0.05; spill.intensity = spillK * (2.2 + Math.sin(t * 1.3 + i) * 0.35 + Math.sin(t * 3.1 + i * 2) * 0.15); });
     const hl = label(hallName(i), { size: 110, height: 0.8, spacing: 10, color: "#f3dfb6", glow: "#d9a860", boost: 1.4 });
-    hl.position.set(cx, 3.6, HALL.front + 0.16); world.add(hl);
+    hl.position.set(cx, 3.6, HALL.front + 0.16); hl.visible = false;              // hidden behind the monitor
 
     // projection booth above the rear cross-aisle (behind the last row)
     box(HALL.w - 0.3, 0.3, BOOTH.z0 - BOOTH.z1, M.black, cx, BOOTH.floor - 0.15, (BOOTH.z0 + BOOTH.z1) / 2);
@@ -1301,9 +1328,11 @@ function build() {
     const lineM = new THREE.MeshBasicMaterial({ color: 0x77736a });
     const waterM = std({ color: 0x05080c, roughness: 0.05, metalness: 0.5, envMapIntensity: 1.5 });
     const slab = (w, d, top, mat, x, z, h = 0.12, op = {}) => box(w, h, d, mat, x, top - h / 2, z, Object.assign({ cast: false }, op));
-    const frame = (xi, z0, z1, w, top, mat, h) => {                 // 4 non-overlapping strips around a rectangle
-      slab(2 * (xi + w), w, top, mat, 0, z1 + w / 2, h); slab(2 * (xi + w), w, top, mat, 0, z0 - w / 2, h);
-      [-1, 1].forEach((s) => slab(w, z1 - z0, top, mat, s * (xi + w / 2), (z0 + z1) / 2, h));
+    const frame = (xi, z0, z1, w, top, mat, h, gaps) => {           // 4 non-overlapping strips around a rectangle (front/back may have street openings)
+      const X0 = -(xi + w), X1 = xi + w, cuts = [];
+      let a = X0; (gaps || []).slice().sort((p, q) => p[0] - q[0]).forEach(([g0, g1]) => { cuts.push([a, g0]); a = g1; }); cuts.push([a, X1]);
+      cuts.forEach(([c0, c1]) => { slab(c1 - c0, w, top, mat, (c0 + c1) / 2, z1 + w / 2, h, W); slab(c1 - c0, w, top, mat, (c0 + c1) / 2, z0 - w / 2, h, W); });
+      [-1, 1].forEach((s) => slab(w, z1 - z0, top, mat, s * (xi + w / 2), (z0 + z1) / 2, h, W));
     };
     const inst = (geo, mat, n) => { const m = new THREE.InstancedMesh(geo, mat, Math.max(1, n)); m.count = n; m.frustumCulled = false; world.add(m); return m; };
     const put = (m, i, x, y, z, ry = 0, sx = 1, sy = 1, sz = 1) => { o.position.set(x, y, z); o.rotation.set(0, ry, 0); o.scale.set(sx, sy, sz); o.updateMatrix(); m.setMatrixAt(i, o.matrix); };
@@ -1355,7 +1384,8 @@ function build() {
     /* sidewalks (curb height) and the ring road */
     frame(IN.x, IN.z0, IN.z1, SW, 0.15, curbM, 0.27);
     frame(IN.x + SW, IN.z0 - SW, IN.z1 + SW, RW, -0.04, asphalt, 0.08);
-    frame(IN.x + SW + RW, IN.z0 - SW - RW, IN.z1 + SW + RW, SW, 0.15, curbM, 0.27);
+    const STREET_GAPS = [[-12, 12], [40, 50], [-50, -40]];          // the boulevard and x = ±45 streets run straight into the ring road
+    frame(IN.x + SW + RW, IN.z0 - SW - RW, IN.z1 + SW + RW, SW, 0.15, curbM, 0.27, STREET_GAPS);
     const RC = { x: IN.x + SW + RW / 2, z0: IN.z0 - SW - RW / 2, z1: IN.z1 + SW + RW / 2 };   // ring centreline (77, ±57)
     const L1 = 2.75, L2 = 6.25;                                      // lane centres from the median: inner / curb lane
     // lane dividers (dashed, between the two lanes of each direction)
@@ -1386,6 +1416,7 @@ function build() {
     };
     ringPts(IN.x + SW - 0.5, IN.z0 - SW + 0.5, IN.z1 + SW - 0.5, 18, 1);
     ringPts(IN.x + SW + RW + 0.5, IN.z0 - SW - RW - 0.5, IN.z1 + SW + RW + 0.5, 18, -1);
+    for (let k = lamps.length - 1; k >= 0; k--) { const [x, z] = lamps[k]; if (Math.abs(z) > 60 && STREET_GAPS.some(([a, b]) => x > a - 1 && x < b + 1)) lamps.splice(k, 1); }
     const poolTex = (() => { const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d");
       const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, "rgba(255,205,150,0.22)"); gr.addColorStop(1, "rgba(255,205,150,0)");
       g.fillStyle = gr; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); })();
@@ -1454,23 +1485,88 @@ function build() {
       [[-RC.x, ZF], [-RC.x, ZB], [-45, ZB], [-45, -143], [-163, -143], [-163, 143], [-45, 143], [-45, ZF]],
     ];
     const cars = [];
-    [ringRoute(L2), ringRoute(-L2)].forEach((rt, k) => { for (let j = 0; j < 8; j++) cars.push({ rt, s0: (j / 8) * rt.len + R() * 6, v: k ? 11.5 : 12.5 }); });
-    CITY.forEach((pts) => { const rt = polyRoute(pts, L1); for (let j = 0; j < 4; j++) cars.push({ rt, s0: (j / 4) * rt.len + R() * 8, v: 9 + R() * 0.01 }); });
-    const carPal = [0xe8e8ea, 0x18191c, 0x9a9ca0, 0x1d2a4a, 0x6e1a1a, 0xc9c3b6].map((h) => new THREE.Color(h));
-    const cb = inst(new THREE.BoxGeometry(4.3, 0.8, 1.85).translate(0, 0.38, 0), std({ color: 0xffffff, roughness: 0.35, metalness: 0.4, envMapIntensity: 1 }), cars.length);
-    const cg = inst(new THREE.BoxGeometry(2.3, 0.6, 1.68).translate(-0.25, 1.05, 0), std({ color: 0x0c0e12, roughness: 0.15, metalness: 0.6 }), cars.length);
-    const ch = inst(new THREE.BoxGeometry(0.06, 0.16, 1.5).translate(2.16, 0.55, 0), glowMat(2.4, 2.3, 2.1), cars.length);
-    const ct = inst(new THREE.BoxGeometry(0.06, 0.16, 1.5).translate(-2.16, 0.55, 0), glowMat(2.2, 0.15, 0.12), cars.length);
-    cars.forEach((c, i) => cb.setColorAt(i, carPal[Math.floor(R() * carPal.length)]));
-    const carMeshes = [cb, cg, ch, ct], co = new THREE.Object3D();
+    [ringRoute(L2), ringRoute(-L2)].forEach((rt, k) => { for (let j = 0; j < 8; j++) cars.push({ rt, s: (j / 8) * rt.len + R() * 6, vmax: k ? 11.5 : 12.5 }); });
+    CITY.forEach((pts) => { const rt = polyRoute(pts, L1); for (let j = 0; j < 4; j++) cars.push({ rt, s: (j / 4) * rt.len + R() * 8, vmax: 9 + R() * 1.5 }); });
+
+    /* traffic rules: stop at red / amber signals before the junction, keep a safe gap to the car ahead */
+    const TR = { J: [], phase: 0, agents: [] };                       // junctions + signal phase are filled in by the city streets below
+    const signalLimit = (x, z, dx, dz) => {
+      const ew = Math.abs(dx) > Math.abs(dz), green = ew ? TR.phase === 2 : TR.phase === 0, amber = ew ? TR.phase === 3 : TR.phase === 1;
+      if (green) return Infinity;
+      let lim = Infinity;
+      for (const [jx, jz, wv, wh] of TR.J) {
+        const rx = jx - x, rz = jz - z, along = rx * dx + rz * dz;
+        if (along < 0 || along > 45 || Math.abs(rx * dz - rz * dx) > (ew ? wh : wv) / 2) continue;
+        const dist = along - (ew ? wv : wh) / 2 - 3.2;                  // front bumper → stop line
+        if (dist < (amber ? 7 : 0.6)) continue;                         // already committed: clear the junction
+        lim = Math.min(lim, (dist - 0.6) * 0.8);
+      }
+      return lim;
+    };
+    const followLimit = (self, x, z, dx, dz) => {
+      let lim = Infinity;
+      for (const a of TR.agents) {
+        if (a === self) continue;
+        const rx = a.x - x, rz = a.z - z, along = rx * dx + rz * dz;
+        if (along <= 0 || along > 18 || Math.abs(rx * dz - rz * dx) > 1.7 || a.dx * dx + a.dz * dz < 0.3) continue;
+        lim = Math.min(lim, Math.max(0, along - 6.8) * 1.1);
+      }
+      return lim;
+    };
+    const dirAt = (rt, s, out) => { const [ax, az] = rt.at(s - 1.5), [bx, bz] = rt.at(s + 1.5), l = Math.hypot(bx - ax, bz - az) || 1; out.dx = (bx - ax) / l; out.dz = (bz - az) / l; };
+
+    /* real-looking cars (sedans and SUVs): extruded side profiles, glasshouse, roof, wheels, head/brake lights — instanced */
+    const prof = (pts) => { const sh = new THREE.Shape(); pts(sh); return sh; };
+    const extG = (sh, depth, bev) => new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: true, bevelThickness: bev, bevelSize: bev, bevelSegments: 2, curveSegments: 8 }).translate(0, 0, -depth / 2);
+    const wheelsG = (r, wx, wz, w) => { const g = []; [-wx, wx].forEach((x) => [-wz, wz].forEach((z) => g.push(new THREE.CylinderGeometry(r, r, w, 14).rotateX(Math.PI / 2).translate(x, r, z)))); return THREE.BufferGeometryUtils.mergeBufferGeometries(g); };
+    const KINDS = [
+      { // sedan
+        body: extG(prof((S) => { S.moveTo(-2.2, 0.28); S.lineTo(-1.82, 0.28); S.absarc(-1.38, 0.33, 0.42, Math.PI, 0, true); S.lineTo(0.94, 0.28); S.absarc(1.38, 0.33, 0.42, Math.PI, 0, true);
+          S.lineTo(2.08, 0.28); S.quadraticCurveTo(2.27, 0.3, 2.27, 0.5); S.lineTo(2.22, 0.68); S.quadraticCurveTo(2.15, 0.78, 1.9, 0.8); S.lineTo(1.0, 0.9); S.lineTo(-1.75, 0.95);
+          S.quadraticCurveTo(-2.2, 0.93, -2.24, 0.75); S.lineTo(-2.25, 0.42); S.quadraticCurveTo(-2.25, 0.28, -2.2, 0.28); }), 1.7, 0.06),
+        glass: extG(prof((S) => { S.moveTo(1.05, 0.88); S.lineTo(0.25, 1.33); S.quadraticCurveTo(0.12, 1.39, -0.1, 1.39); S.lineTo(-0.95, 1.38); S.quadraticCurveTo(-1.15, 1.37, -1.3, 1.25); S.lineTo(-1.85, 0.93); S.lineTo(1.05, 0.88); }), 1.5, 0.04),
+        roof: new THREE.BoxGeometry(1.15, 0.04, 1.5).translate(-0.48, 1.415, 0),
+        tyre: wheelsG(0.33, 1.38, 0.8, 0.22), rim: wheelsG(0.21, 1.38, 0.81, 0.23),
+        head: new THREE.BoxGeometry(0.04, 0.06, 1.35).translate(2.28, 0.67, 0), tail: new THREE.BoxGeometry(0.04, 0.08, 1.5).translate(-2.27, 0.78, 0),
+      },
+      { // SUV
+        body: extG(prof((S) => { S.moveTo(-2.25, 0.35); S.lineTo(-1.92, 0.35); S.absarc(-1.45, 0.42, 0.47, Math.PI, 0, true); S.lineTo(0.98, 0.35); S.absarc(1.45, 0.42, 0.47, Math.PI, 0, true);
+          S.lineTo(2.15, 0.35); S.quadraticCurveTo(2.35, 0.37, 2.35, 0.6); S.lineTo(2.3, 0.88); S.quadraticCurveTo(2.22, 0.98, 1.95, 1.0); S.lineTo(1.1, 1.08); S.lineTo(-2.2, 1.1);
+          S.lineTo(-2.3, 0.9); S.lineTo(-2.3, 0.5); S.quadraticCurveTo(-2.3, 0.35, -2.25, 0.35); }), 1.8, 0.06),
+        glass: extG(prof((S) => { S.moveTo(1.15, 1.06); S.lineTo(0.4, 1.62); S.quadraticCurveTo(0.3, 1.68, 0.1, 1.68); S.lineTo(-1.95, 1.67); S.quadraticCurveTo(-2.12, 1.66, -2.15, 1.55); S.lineTo(-2.2, 1.08); S.lineTo(1.15, 1.06); }), 1.62, 0.04),
+        roof: new THREE.BoxGeometry(2.1, 0.05, 1.66).translate(-0.9, 1.71, 0),
+        tyre: wheelsG(0.37, 1.45, 0.86, 0.25), rim: wheelsG(0.23, 1.45, 0.87, 0.26),
+        head: new THREE.BoxGeometry(0.04, 0.07, 1.4).translate(2.36, 0.85, 0), tail: new THREE.BoxGeometry(0.04, 0.09, 1.6).translate(-2.32, 0.95, 0),
+      },
+    ];
+    const carPal = [0xe8e8ea, 0x18191c, 0x9a9ca0, 0x1d2a4a, 0x6e1a1a, 0xc9c3b6, 0x2f4a3a, 0x3a3f47].map((h) => new THREE.Color(h));
+    const paintM = std({ color: 0xffffff, roughness: 0.25, metalness: 0.5, envMapIntensity: 1.1 }), glassM = std({ color: 0x0b0f15, roughness: 0.08, metalness: 0.8, envMapIntensity: 1.3 });
+    const tyreM = std({ color: 0x111113, roughness: 0.85 }), rimM = std({ color: 0xb4b7bd, roughness: 0.3, metalness: 0.85 });
+    const headM = glowMat(2.4, 2.3, 2.1), tailM = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    cars.forEach((c) => { c.kind = R() < 0.4 ? 1 : 0; });
+    KINDS.forEach((K, k) => {
+      const mine = cars.filter((c) => c.kind === k); mine.forEach((c, i) => { c.ki = i; });
+      K.m = [inst(K.body, paintM, mine.length), inst(K.glass, glassM, mine.length), inst(K.roof, paintM, mine.length), inst(K.tyre, tyreM, mine.length), inst(K.rim, rimM, mine.length), inst(K.head, headM, mine.length)];
+      K.tail = inst(K.tail, tailM, mine.length); K.m.push(K.tail);
+      mine.forEach((c, i) => { const col = carPal[Math.floor(R() * carPal.length)]; K.m[0].setColorAt(i, col); K.m[2].setColorAt(i, col); K.tail.setColorAt(i, new THREE.Color(0.9, 0.06, 0.05)); });
+    });
+    const TAIL = new THREE.Color(0.9, 0.06, 0.05), BRAKE = new THREE.Color(3.2, 0.15, 0.1), co = new THREE.Object3D();
     const heading = (rt, s, dir) => { const [ax, az] = rt.at(s - dir * 1.5), [bx, bz] = rt.at(s + dir * 1.5); return Math.atan2(-(bz - az), bx - ax); };
+    cars.forEach((c) => { [c.x, c.z] = c.rt.at(c.s); dirAt(c.rt, c.s, c); c.v = c.vmax; TR.agents.push(c); });
+    let lastT = 0;
     animated.push((t) => {
-      cars.forEach((c, i) => {
-        const s = c.s0 + c.v * t, [x, z] = c.rt.at(s);
-        co.position.set(x, -0.04, z); co.rotation.set(0, heading(c.rt, s, 1), 0); co.updateMatrix();
-        carMeshes.forEach((m) => m.setMatrixAt(i, co.matrix));
+      const dt = Math.min(0.05, Math.max(0, t - lastT)); lastT = t;
+      cars.forEach((c) => {
+        const vt = Math.min(c.vmax, signalLimit(c.x, c.z, c.dx, c.dz), followLimit(c, c.x, c.z, c.dx, c.dz));
+        c.braking = vt < c.v - 0.3;
+        c.v += (vt - c.v) * Math.min(1, dt * (c.braking ? 3.5 : 1.0)); if (c.v < 0.05 && vt < 0.05) c.v = 0;
+        c.s += c.v * dt; [c.x, c.z] = c.rt.at(c.s); dirAt(c.rt, c.s, c);
+        const K = KINDS[c.kind];
+        co.position.set(c.x, -0.04, c.z); co.rotation.set(0, heading(c.rt, c.s, 1), 0); co.updateMatrix();
+        K.m.forEach((m) => m.setMatrixAt(c.ki, co.matrix));
+        K.tail.setColorAt(c.ki, c.braking || c.v < 0.2 ? BRAKE : TAIL);
       });
-      carMeshes.forEach((m) => { m.instanceMatrix.needsUpdate = true; });
+      KINDS.forEach((K) => { K.m.forEach((m) => { m.instanceMatrix.needsUpdate = true; }); K.tail.instanceColor.needsUpdate = true; });
     });
 
     /* robotaxi: drives its own loop, stops at the MODAM stop (front, garden side); board it and ride through the city */
@@ -1549,7 +1645,8 @@ function build() {
         atStop: () => T.wait > 0,
         eta: () => { const d = ((T.stopS - T.s) % rt.len + rt.len) % rt.len; return Math.round(d / 10) + (T.wait > 0 ? 0 : 2); },
         camPose: (out) => { const c = Math.cos(T.yaw), sn = Math.sin(T.yaw); out.set(g.position.x + 0.05 * c + 0.42 * sn, 1.3, g.position.z - 0.05 * sn + 0.42 * c); return out; },
-        onArrive: null };
+        onArrive: null, x: 0, z: 0, dx: 1, dz: 0 };
+      TR.agents.push(T);
       animated.push((t) => {
         const dt = Math.min(0.05, t - T.last); T.last = t;
         if (T.wait > 0) {
@@ -1558,7 +1655,8 @@ function build() {
           if (T.wait <= 0) { T.wait = 0; T.s += 0.5; }
         } else {
           const toStop = ((T.stopS - T.s) % rt.len + rt.len) % rt.len;
-          const vt = toStop < 22 ? Math.max(1.2, toStop * 0.5) : 10;
+          dirAt(rt, T.s, T); T.x = g.position.x; T.z = g.position.z;
+          const vt = Math.min(toStop < 22 ? Math.max(1.2, toStop * 0.5) : 10, signalLimit(T.x, T.z, T.dx, T.dz), followLimit(T, T.x, T.z, T.dx, T.dz));
           T.v += (vt - T.v) * Math.min(1, dt * 1.5);
           T.s += T.v * dt;
           if (toStop < 0.3) { T.s = T.stopS; T.wait = T.riding && !T.exitReq ? 3 : 9; }
@@ -1681,11 +1779,70 @@ function build() {
     const lotM = inst(new THREE.BoxGeometry(14, 0.27, 14), std({ color: 0xffffff, roughness: 0.9, envMapIntensity: 0.2 }), lots.length);
     const cLawn = new THREE.Color(0x1b2617), cLot = new THREE.Color(0x26262a);
     lots.forEach(([x, z, park], i) => { put(lotM, i, x, 0.015, z); lotM.setColorAt(i, park ? cLawn : cLot); });
+    walkables.push(lotM);
+    bld.forEach(([x, z, w, h, d]) => solids.push(new THREE.Box3(new V3(x - w / 2, 0, z - d / 2), new V3(x + w / 2, 0.15 + h, z + d / 2))));
     const bm = inst(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), bMat, bld.length);
     const tint = [0xffffff, 0xdcd6cc, 0xb9c3d2, 0xcdbfae, 0x9aa1ab].map((h) => new THREE.Color(h));
     bld.forEach(([x, z, w, h, d], i) => { put(bm, i, x, 0.15, z, 0, w, h, d); bm.setColorAt(i, tint[Math.floor(R() * tint.length)]); });
     const rm = inst(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), std({ color: 0x1e1f22, roughness: 0.8 }), roofs.length);
     roofs.forEach(([x, y, z, w, h, d], i) => put(rm, i, x, y, z, 0, w, h, d));
+    /* city streets: asphalt markings (double yellow centre, lane dashes, edge lines), crosswalks, traffic lights at every junction */
+    {
+      const yellowM = new THREE.MeshBasicMaterial({ color: 0x9c7a26 }), SY = -0.11;
+      const BXS = XS.map((x) => [x - 14, x + 14]);
+      const FZ = [[72, 100], [110, 138], [148, 176]], ZS = [...FZ, ...FZ.map(([a, b]) => [-b, -a])];
+      const SIDEZ = [[18, 46], [-20, 8], [-58, -30]];
+      const VST = [[0, 24], [45, 10], [-45, 10], [85, 14], [-85, 14], [125, 10], [-125, 10], [163, 10], [-163, 10]];
+      const HST = [[105, 10], [-105, 10], [143, 10], [-143, 10]];
+      const HSIDE = [[59, 26], [13, 10], [-25, 10], [-65, 14]];
+      const segs = [];                                                   // [vertical?, centre, width, from, to]
+      VST.forEach(([x, w]) => { ZS.forEach(([a, b]) => segs.push([1, x, w, a, b])); if (Math.abs(x) >= 125) SIDEZ.forEach(([a, b]) => segs.push([1, x, w, a, b])); });
+      HST.forEach(([z, w]) => BXS.forEach(([a, b]) => segs.push([0, z, w, a, b])));
+      HSIDE.forEach(([z, w]) => BXS.filter(([a, b]) => Math.abs(a + b) / 2 >= 106).forEach(([a, b]) => segs.push([0, z, w, a, b])));
+      const wl = [], yl = [];                                            // [x, z, ry, length, width]
+      const mk = (arr, v, c, u, o, len, wid) => arr.push(v ? [c + o, u, Math.PI / 2, len, wid] : [u, c + o, 0, len, wid]);
+      segs.forEach(([v, c, w, a, b]) => {
+        const a2 = a + 4.2, b2 = b - 4.2, L = b2 - a2, mid = (a2 + b2) / 2;
+        mk(yl, v, c, mid, -0.13, L, 0.12); mk(yl, v, c, mid, 0.13, L, 0.12);                  // double yellow
+        mk(wl, v, c, mid, -(w / 2 - 0.45), L + 7, 0.12); mk(wl, v, c, mid, w / 2 - 0.45, L + 7, 0.12); // edge lines
+        if (w >= 14) [-1, 1].forEach((sg) => { for (let u = a2 + 2; u < b2 - 1; u += 7) mk(wl, v, c, u + 1.5, sg * w / 4, 3, 0.12); });
+        [a + 2.1, b - 2.1].forEach((u) => { for (let o = -w / 2 + 1.1; o <= w / 2 - 1.1; o += 1.0) mk(wl, v, c, u, o, 3, 0.5); }); // zebra
+        [a + 4.0, b - 4.0].forEach((u, k) => mk(wl, v, c, u, (k ? 1 : -1) * (v ? -1 : 1) * w / 4, 0.35, w / 2 - 0.4)); // stop lines (approach lanes)
+      });
+      const stripes = (arr, mat) => { const m = inst(new THREE.BoxGeometry(1, 0.02, 1), mat, arr.length); arr.forEach(([x, z, r, l, wd], i) => put(m, i, x, SY, z, r, l, 1, wd)); };
+      stripes(wl, lineM); stripes(yl, yellowM);
+
+      // junctions: city grid + where the boulevard and the x = ±45 streets meet the ring road
+      const J = [];
+      VST.forEach(([x, wv]) => { HST.forEach(([z, wh]) => J.push([x, z, wv, wh])); if (Math.abs(x) >= 125) HSIDE.forEach(([z, wh]) => J.push([x, z, wv, wh])); });
+      [[0, 24], [45, 10], [-45, 10]].forEach(([x, wv]) => [RC.z1, RC.z0].forEach((z) => J.push([x, z, wv, RW])));
+      const P = [];                                                      // one signal pole per corner, two heads each
+      J.forEach(([x, z, wv, wh]) => [-1, 1].forEach((sx) => [-1, 1].forEach((sz) => P.push([x + sx * (wv / 2 + 0.7), z + sz * (wh / 2 + 0.7), sx, sz, Math.min(wv / 2, 5.5), Math.min(wh / 2, 5.5)]))));
+      const n = P.length, poleM = std({ color: 0x2a2c30, roughness: 0.5, metalness: 0.6 }), headM = std({ color: 0x111214, roughness: 0.6 });
+      const pole = inst(new THREE.CylinderGeometry(0.09, 0.11, 5.3, 8).translate(0, 2.65, 0), poleM, n);
+      const arm = inst(new THREE.BoxGeometry(1, 0.1, 0.1), poleM, 2 * n);
+      const head = inst(new THREE.BoxGeometry(0.42, 1.15, 0.3), headM, 2 * n);
+      const lampMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+      const lv = inst(new THREE.BoxGeometry(0.24, 0.24, 0.05), lampMat, 3 * n), lh = inst(new THREE.BoxGeometry(0.24, 0.24, 0.05), lampMat, 3 * n);
+      const LY = [4.92, 4.55, 4.18];                                     // red / amber / green
+      P.forEach(([px, pz, sx, sz, Lv, Lh], i) => {
+        put(pole, i, px, SY, pz);
+        if (pz > SURR.IN.z0 - 1 && pz < SURR.IN.z1 + SURR.SW + 1) solids.push(new THREE.Box3(new V3(px - 0.15, 0, pz - 0.15), new V3(px + 0.15, 5.5, pz + 0.15)));
+        const hx = px - sx * Lv, hz = pz - sz * Lh;
+        put(arm, 2 * i, px - sx * Lv / 2, 5.1, pz, 0, Lv); put(head, 2 * i, hx, 4.55, pz);                     // over the N–S street, facing its traffic
+        put(arm, 2 * i + 1, px, 5.1, pz - sz * Lh / 2, Math.PI / 2, Lh); put(head, 2 * i + 1, px, 4.55, hz, Math.PI / 2); // over the E–W street
+        LY.forEach((y, k) => { put(lv, 3 * i + k, hx, y, pz + sz * 0.17); put(lh, 3 * i + k, px + sx * 0.17, y, hz, Math.PI / 2); });
+      });
+      const ON = [new THREE.Color(2.4, 0.12, 0.08), new THREE.Color(2.4, 1.3, 0.1), new THREE.Color(0.15, 2.2, 0.9)], OFF = new THREE.Color(0.04, 0.04, 0.045);
+      let ph = -1;
+      const setPhase = (p) => {                                          // 0: N–S green · 1: N–S amber · 2: E–W green · 3: E–W amber
+        const vs = p === 0 ? 2 : p === 1 ? 1 : 0, hs = p === 2 ? 2 : p === 3 ? 1 : 0;
+        for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) { lv.setColorAt(3 * i + k, k === vs ? ON[k] : OFF); lh.setColorAt(3 * i + k, k === hs ? ON[k] : OFF); }
+        lv.instanceColor.needsUpdate = lh.instanceColor.needsUpdate = true;
+      };
+      setPhase(0); TR.J.push(...J);
+      animated.push((t) => { const c = t % 26, p = c < 11 ? 0 : c < 13 ? 1 : c < 24 ? 2 : 3; TR.phase = p; if (p !== ph) { ph = p; setPhase(p); } });
+    }
     const redMat = glowMat(2.5, 0.12, 0.1, true);
     const rl = inst(new THREE.SphereGeometry(0.35, 8, 6), redMat, reds.length);
     reds.forEach(([x, y, z], i) => put(rl, i, x, y, z));
@@ -1883,10 +2040,15 @@ function stopMedia(hall) {
   if (m.stream) m.stream.getTracks().forEach((t) => t.stop());
   if (m.video) m.video.srcObject = null;
   const s = screens[hall];
-  if (s.mesh.material.map && s.mesh.material.map !== s.still) s.mesh.material.map.dispose();
-  s.mesh.material.map = s.still; s.mesh.material.color.setScalar(1.25); s.mesh.material.needsUpdate = true;
-  delete mediaByHall[hall];
+  if (s.mesh.material.map) s.mesh.material.map.dispose();
+  s.mesh.material.map = null; s.mesh.material.visible = false; s.mesh.material.needsUpdate = true;   // monitor off: black glass
+  delete mediaByHall[hall]; screenLed(hall);
   refreshScreenUI(true); emit("media");
+}
+function screenLed(hall) {
+  const s = screens[hall]; if (!s) return; const on = !!mediaByHall[hall];
+  if (s.led) s.led.color.setRGB(...(on ? [0.5, 1.6, 0.6] : [1.6, 0.12, 0.08]));
+  if (s.panelMat) s.panelMat.color.set(on ? 0x000000 : 0x8e8c88);                  // unused screen area goes black while something plays
 }
 const stopAllMedia = () => Object.keys(mediaByHall).forEach((h) => stopMedia(Number(h)));
 const decodeHTML = (t) => { const e = document.createElement("textarea"); e.innerHTML = t; return e.value; };
@@ -1921,7 +2083,7 @@ function ensureTV(hall) {
     else if (a && a.dataset.act === "share") startShare(hall);
     else if (a && a.dataset.act === "off") stopMedia(hall);
   });
-  tvHome(hall);
+  tvHome(hall); screenLed(hall);
   return m;
 }
 function tvRender(m, items, msg) {
@@ -1991,8 +2153,8 @@ async function startShare(hall) {
   // mipmapped + anisotropic sampling: no moiré stripes when a 1080p+ capture is shown smaller / at an angle
   tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter;
   tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-  const s = screens[hall]; s.mesh.material.map = tex; s.mesh.material.color.setScalar(0.82); s.mesh.material.needsUpdate = true;
-  mediaByHall[hall] = { kind: "share", src: "screen-share", stream, video };
+  const s = screens[hall]; s.mesh.material.map = tex; s.mesh.material.color.setScalar(0.82); s.mesh.material.visible = true; s.mesh.material.needsUpdate = true;
+  mediaByHall[hall] = { kind: "share", src: "screen-share", stream, video }; screenLed(hall);
   stream.getVideoTracks()[0].addEventListener("ended", () => { if (mediaByHall[hall] && mediaByHall[hall].stream === stream) stopMedia(hall); });
   refreshScreenUI(true); emit("media");
 }
@@ -2013,7 +2175,7 @@ function hallVolume(h) {
 }
 /* booth control PC: interactive desktop rendered on the monitor */
 /* screen aspect ratio per hall: constant max width (wall to wall), height follows; 4:3 is height-limited */
-const ASPECTS = [["16:9", 16 / 9], ["1.85:1", 1.85], ["2.39:1", 2.39], ["4:3", 4 / 3], ["꽉 채움", 13.34 / 9.0]];
+const ASPECTS = [["16:9", 16 / 9], ["1.85:1", 1.85], ["2.39:1", 2.39], ["4:3", 4 / 3], ["꽉 채움", 13.54 / 9.4]];
 const hallAspect = [];
 function screenDims(hall) {
   const r = hallAspect[hall] || ASPECTS[0][1], h = Math.min(SCREEN.h, SCREEN.w / r);
@@ -2465,7 +2627,7 @@ function blocked(x, z, eye) {
     if (eye < b.min.y - 0.1 || feet + 0.3 > b.max.y) continue;
     if (x > b.min.x - RAD && x < b.max.x + RAD && z > b.min.z - RAD && z < b.max.z + RAD) return b;
   }
-  return Math.abs(x) > SURR.IN.x - 0.5 || z < SURR.IN.z0 + 0.5 || z > SURR.IN.z1 + SURR.SW - 0.4;   // garden block + front sidewalk (taxi stop)
+  return Math.abs(x) > 194 || Math.abs(z) > 174;                      // the whole city is walkable (buildings are solids)
 }
 function tryMove(dx, dz) {
   const p = camera.position;
