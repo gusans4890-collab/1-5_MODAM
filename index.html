@@ -1674,7 +1674,40 @@ function build() {
       });
     }
 
-    /* pedestrians: sidewalks (both ways), the garden promenade and a lobby loop; simple walking cycle */
+    /* people: shared low-poly figure (slimmer, ~1.6 m, with arms and hair), instanced; used by pedestrians and staff */
+    const crowd = (N, extras = []) => {
+      const S = 0.93, mk = (geo, n) => inst(geo, std({ color: 0xffffff, roughness: 0.8 }), n);
+      const C = {
+        torso: mk(new THREE.CylinderGeometry(0.18, 0.14, 0.58, 10).scale(1, 1, 0.6).translate(0, 1.11, 0), N),
+        head: mk(new THREE.SphereGeometry(0.1, 12, 10).translate(0, 1.55, 0), N),
+        hair: mk(new THREE.SphereGeometry(0.108, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55).translate(0, 1.565, -0.012), N),
+        legs: mk(new THREE.BoxGeometry(0.11, 0.82, 0.13).translate(0, -0.41, 0), N * 2),
+        arms: mk(new THREE.BoxGeometry(0.075, 0.56, 0.085).translate(0, -0.28, 0), N * 2),
+        hands: mk(new THREE.SphereGeometry(0.042, 6, 5).translate(0, -0.6, 0), N * 2),
+        extra: extras.map(([geo, mat]) => inst(geo, mat, N)),
+      };
+      const mB = new THREE.Matrix4(), mL = new THREE.Matrix4(), mT = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3(S, S, S), Y = new THREE.Vector3(0, 1, 0);
+      C.paint = (i, cloth, pants, skin, hair) => {
+        C.torso.setColorAt(i, cloth); C.head.setColorAt(i, skin); C.hair.setColorAt(i, hair);
+        for (let k = 0; k < 2; k++) { C.legs.setColorAt(i * 2 + k, pants); C.arms.setColorAt(i * 2 + k, cloth); C.hands.setColorAt(i * 2 + k, skin); }
+      };
+      C.pose = (i, x, y, z, yaw, ph, amp) => {
+        q.setFromAxisAngle(Y, yaw); v.set(x, y + Math.abs(Math.sin(ph)) * 0.03 * amp / 0.45, z); mB.compose(v, q, sc);
+        C.torso.setMatrixAt(i, mB); C.head.setMatrixAt(i, mB); C.hair.setMatrixAt(i, mB); C.extra.forEach((m) => m.setMatrixAt(i, mB));
+        [-1, 1].forEach((side, k) => {
+          mL.makeRotationX(Math.sin(ph) * amp * side); mL.setPosition(side * 0.08, 0.82, 0); mL.premultiply(mB); C.legs.setMatrixAt(i * 2 + k, mL);
+          mL.makeRotationX(-Math.sin(ph) * amp * 0.8 * side); mT.makeRotationZ(side * 0.07); mL.premultiply(mT); mL.setPosition(side * 0.215, 1.37, 0); mL.premultiply(mB);
+          C.arms.setMatrixAt(i * 2 + k, mL); C.hands.setMatrixAt(i * 2 + k, mL);
+        });
+      };
+      C.flush = () => { [C.torso, C.head, C.hair, C.legs, C.arms, C.hands, ...C.extra].forEach((m) => { m.instanceMatrix.needsUpdate = true; }); };
+      return C;
+    };
+    const SKIN = [0xe8c4a0, 0xc99a74, 0x8d5b3c, 0xf1d3b6].map((h) => new THREE.Color(h));
+    const HAIR = [0x1a1410, 0x2b1d14, 0x4a3020, 0x0e0e10, 0x6b5a48].map((h) => new THREE.Color(h));
+    const pickOne = (a) => a[Math.floor(R() * a.length)];
+
+    /* pedestrians: sidewalks (both ways), the garden promenade and a lobby loop; walking cycle with arm swing */
     {
       const loop = (hx, z0, z1, off) => polyRoute([[-hx, z1], [hx, z1], [hx, z0], [-hx, z0]], off);
       const ell = []; for (let k = 0; k < 28; k++) { const a = (k / 28) * Math.PI * 2; ell.push([Math.cos(a) * 9.5, 5 + Math.sin(a) * 6.2]); }
@@ -1687,29 +1720,65 @@ function build() {
       ];
       const peds = [];
       paths.forEach(([rt, y, n, dir]) => { for (let k = 0; k < n; k++) peds.push({ rt, y, dir, s0: (k / n) * rt.len + R() * 4, v: 1.05 + R() * 0.45, ph: R() * 6 }); });
-      const N = peds.length;
-      const torso = inst(new THREE.CylinderGeometry(0.17, 0.2, 0.62, 8).translate(0, 1.15, 0), std({ color: 0xffffff, roughness: 0.8 }), N);
-      const head = inst(new THREE.SphereGeometry(0.115, 10, 8).translate(0, 1.6, 0), std({ color: 0xffffff, roughness: 0.7 }), N);
-      const legs = inst(new THREE.BoxGeometry(0.13, 0.82, 0.15).translate(0, -0.41, 0), std({ color: 0x1b1d24, roughness: 0.85 }), N * 2);
-      const cloth = [0x2b3a55, 0x7a2e2e, 0xd9d4c8, 0x2f4a3a, 0x1c1c1f, 0x8a6a3c, 0x4a3b6a].map((h) => new THREE.Color(h));
-      const skin = [0xe8c4a0, 0xc99a74, 0x8d5b3c, 0xf1d3b6].map((h) => new THREE.Color(h));
-      peds.forEach((p, i) => { torso.setColorAt(i, cloth[Math.floor(R() * cloth.length)]); head.setColorAt(i, skin[Math.floor(R() * skin.length)]); });
-      const mR = new THREE.Matrix4(), mL = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), Y = new THREE.Vector3(0, 1, 0);
+      const P = crowd(peds.length);
+      const cloth = [0x2b3a55, 0x7a2e2e, 0xd9d4c8, 0x2f4a3a, 0x1c1c1f, 0x8a6a3c, 0x4a3b6a, 0x9aa4b0].map((h) => new THREE.Color(h));
+      const pants = [0x1b1d24, 0x2a3346, 0x3b3530, 0x14151a, 0x6a6458].map((h) => new THREE.Color(h));
+      peds.forEach((p, i) => P.paint(i, pickOne(cloth), pickOne(pants), pickOne(SKIN), pickOne(HAIR)));
       animated.push((t) => {
         peds.forEach((p, i) => {
           const s = p.s0 + p.dir * p.v * t, [x, z] = p.rt.at(s), [x2, z2] = p.rt.at(s + p.dir * 0.4);
-          const ph = t * p.v * 4.2 + p.ph, bob = Math.abs(Math.sin(ph)) * 0.03;
-          q.setFromAxisAngle(Y, Math.atan2(x2 - x, z2 - z)); v.set(x, p.y + bob, z); mR.compose(v, q, one);
-          torso.setMatrixAt(i, mR); head.setMatrixAt(i, mR);
-          [-1, 1].forEach((side, k) => {
-            mL.makeRotationX(Math.sin(ph) * 0.45 * side); mL.setPosition(side * 0.09, 0.84, 0);
-            mL.premultiply(mR); legs.setMatrixAt(i * 2 + k, mL);
-          });
+          P.pose(i, x, p.y, z, Math.atan2(x2 - x, z2 - z), t * p.v * 4.2 + p.ph, 0.45);
         });
-        torso.instanceMatrix.needsUpdate = head.instanceMatrix.needsUpdate = legs.instanceMatrix.needsUpdate = true;
+        P.flush();
       });
     }
 
+    /* staff: MODAM uniform (black jacket, gold name badge); concession crew wear caps; ushers patrol the lobby; say hello when you come close */
+    {
+      const capM = std({ color: 0x7a1218, roughness: 0.7 }), goldM = std({ color: 0xd8b26a, roughness: 0.35, metalness: 0.8 }), shirtM = std({ color: 0xf2efe8, roughness: 0.8 });
+      const ST = [                                                       // [x, z, facing yaw, role]
+        [20.5, -1.3, 0, "pop"], [25, -1.3, 0, "pop"], [29.5, -1.3, 0, "pop"], [34, -1.3, 0, "pop"],
+        [-13.1, -1.2, 0.35, "gate"], [6.9, -1.2, 0.35, "gate"],
+        [-21.2, -1.0, -0.4, "kiosk"],
+        [-3.2, 15.5, 0, "door"], [3.2, 15.5, 0, "door"],
+      ];
+      const walk = [polyRoute([[-16, 2.5], [-16, 13], [16, 13], [16, 2.5]], 0), polyRoute([[16, 2.5], [16, 13], [-16, 13], [-16, 2.5]], 0)];
+      const N = ST.length + walk.length;
+      const P = crowd(N, [
+        [new THREE.BoxGeometry(0.14, 0.2, 0.02).translate(0, 1.3, 0.085), shirtM],                       // shirt front
+        [new THREE.BoxGeometry(0.06, 0.025, 0.012).translate(0.075, 1.27, 0.092), goldM],               // name badge
+      ]);
+      const cap = inst(new THREE.CylinderGeometry(0.115, 0.115, 0.07, 12).translate(0, 1.64, 0), capM, N);
+      const uniform = new THREE.Color(0x15161b), slacks = new THREE.Color(0x101115), hidden = new THREE.Matrix4().makeScale(0, 0, 0);
+      for (let i = 0; i < N; i++) P.paint(i, uniform, slacks, pickOne(SKIN), pickOne(HAIR));
+      const doorZ = B.front - 1.2;                                       // greeters just inside the entrance doors
+      ST.forEach((st) => { if (st[3] === "door") st[1] = doorZ; });
+      const hello = ST.map((st, i) => {
+        const l = label(st[3] === "pop" ? "어서오세요! 팝콘 준비돼 있어요" : st[3] === "gate" ? "티켓 확인 도와드릴게요" : st[3] === "kiosk" ? "발권 도와드릴까요?" : "MODAM에 오신 걸 환영합니다",
+          { size: 64, height: 0.17, color: "#1a1409", bg: "#f3dfb6", boost: 1 });
+        l.visible = false; l.userData.dynamic = true; world.add(l); return l;
+      });
+      const look = new THREE.Vector3();
+      animated.push((t) => {
+        const cp = camera && mode === "inside" ? camera.position : null;
+        ST.forEach(([x, z, yaw0, role], i) => {
+          let yaw = yaw0 + Math.sin(t * 0.35 + i * 1.7) * 0.22;
+          const near = cp && Math.hypot(cp.x - x, cp.z - z) < 3.2 && Math.abs(cp.y - 1.6) < 2;
+          if (near) yaw = Math.atan2(cp.x - x, cp.z - z);                 // turn to the visitor
+          P.pose(i, x, 0, z, yaw, role === "pop" ? t * 2.2 + i : 0, 0);
+          o.position.set(x, 0, z); o.rotation.set(0, yaw, 0); o.scale.setScalar(0.93); o.updateMatrix();
+          cap.setMatrixAt(i, role === "pop" ? o.matrix : hidden);
+          const l = hello[i]; l.visible = !!near;
+          if (near) { l.position.set(x, 1.95, z); look.set(cp.x, 1.95, cp.z); l.lookAt(look); }
+        });
+        walk.forEach((rt, k) => {
+          const i = ST.length + k, s = (k * 0.5 * rt.len + t * 0.9), [x, z] = rt.at(s), [x2, z2] = rt.at(s + 0.4);
+          P.pose(i, x, 0, z, Math.atan2(x2 - x, z2 - z), t * 0.9 * 4.2 + k, 0.4); cap.setMatrixAt(i, hidden);
+        });
+        P.flush(); cap.instanceMatrix.needsUpdate = true;
+      });
+      ST.forEach(([x, z]) => solids.push(new THREE.Box3(new V3(x - 0.25, 0, z - 0.25), new V3(x + 0.25, 1.7, z + 0.25))));
+    }
     /* red carpet: velvet runner from the street to the doors, brass stanchions + ropes, gold edge light and soft pools */
     {
       const CZ0 = B.front + 0.6, CZ1 = IN.z1 - 0.3, CW = 3.4, cm = (CZ0 + CZ1) / 2, cl = CZ1 - CZ0;
