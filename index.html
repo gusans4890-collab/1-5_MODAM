@@ -1328,11 +1328,12 @@ function build() {
     const lineM = new THREE.MeshBasicMaterial({ color: 0x77736a });
     const waterM = std({ color: 0x05080c, roughness: 0.05, metalness: 0.5, envMapIntensity: 1.5 });
     const slab = (w, d, top, mat, x, z, h = 0.12, op = {}) => box(w, h, d, mat, x, top - h / 2, z, Object.assign({ cast: false }, op));
-    const frame = (xi, z0, z1, w, top, mat, h, gaps) => {           // 4 non-overlapping strips around a rectangle (front/back may have street openings)
+    const frame = (xi, z0, z1, w, top, mat, h, gaps, zgaps) => {           // 4 non-overlapping strips around a rectangle (front/back may have street openings)
       const X0 = -(xi + w), X1 = xi + w, cuts = [];
       let a = X0; (gaps || []).slice().sort((p, q) => p[0] - q[0]).forEach(([g0, g1]) => { cuts.push([a, g0]); a = g1; }); cuts.push([a, X1]);
       cuts.forEach(([c0, c1]) => { slab(c1 - c0, w, top, mat, (c0 + c1) / 2, z1 + w / 2, h, W); slab(c1 - c0, w, top, mat, (c0 + c1) / 2, z0 - w / 2, h, W); });
-      [-1, 1].forEach((s) => slab(w, z1 - z0, top, mat, s * (xi + w / 2), (z0 + z1) / 2, h, W));
+      const zc = []; let b0 = z0; (zgaps || []).slice().sort((p, q) => p[0] - q[0]).forEach(([g0, g1]) => { zc.push([b0, g0]); b0 = g1; }); zc.push([b0, z1]);
+      [-1, 1].forEach((s) => zc.forEach(([c0, c1]) => slab(w, c1 - c0, top, mat, s * (xi + w / 2), (c0 + c1) / 2, h, W)));
     };
     const inst = (geo, mat, n) => { const m = new THREE.InstancedMesh(geo, mat, Math.max(1, n)); m.count = n; m.frustumCulled = false; world.add(m); return m; };
     const put = (m, i, x, y, z, ry = 0, sx = 1, sy = 1, sz = 1) => { o.position.set(x, y, z); o.rotation.set(0, ry, 0); o.scale.set(sx, sy, sz); o.updateMatrix(); m.setMatrixAt(i, o.matrix); };
@@ -1385,7 +1386,8 @@ function build() {
     frame(IN.x, IN.z0, IN.z1, SW, 0.15, curbM, 0.27);
     frame(IN.x + SW, IN.z0 - SW, IN.z1 + SW, RW, -0.04, asphalt, 0.08);
     const STREET_GAPS = [[-12, 12], [40, 50], [-50, -40]];          // the boulevard and x = ±45 streets run straight into the ring road
-    frame(IN.x + SW + RW, IN.z0 - SW - RW, IN.z1 + SW + RW, SW, 0.15, curbM, 0.27, STREET_GAPS);
+    const SIDE_GAPS = [[8, 18], [-30, -20]];                        // side streets z = 13 / -25 join the ring through the median openings
+    frame(IN.x + SW + RW, IN.z0 - SW - RW, IN.z1 + SW + RW, SW, 0.15, curbM, 0.27, STREET_GAPS, SIDE_GAPS);
     const RC = { x: IN.x + SW + RW / 2, z0: IN.z0 - SW - RW / 2, z1: IN.z1 + SW + RW / 2 };   // ring centreline (77, ±57)
     const L1 = 2.75, L2 = 6.25;                                      // lane centres from the median: inner / curb lane
     // lane dividers (dashed, between the two lanes of each direction)
@@ -1417,7 +1419,7 @@ function build() {
     };
     ringPts(IN.x + SW - 0.5, IN.z0 - SW + 0.5, IN.z1 + SW - 0.5, 18, 1);
     ringPts(IN.x + SW + RW + 0.5, IN.z0 - SW - RW - 0.5, IN.z1 + SW + RW + 0.5, 18, -1);
-    for (let k = lamps.length - 1; k >= 0; k--) { const [x, z] = lamps[k]; if (Math.abs(z) > 60 && STREET_GAPS.some(([a, b]) => x > a - 1 && x < b + 1)) lamps.splice(k, 1); }
+    for (let k = lamps.length - 1; k >= 0; k--) { const [x, z] = lamps[k]; if ((Math.abs(z) > 60 && STREET_GAPS.some(([a, b]) => x > a - 1 && x < b + 1)) || (Math.abs(x) > 84 && SIDE_GAPS.some(([a, b]) => z > a - 1 && z < b + 1))) lamps.splice(k, 1); }
     const poolTex = (() => { const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d");
       const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, "rgba(255,205,150,0.22)"); gr.addColorStop(1, "rgba(255,205,150,0)");
       g.fillStyle = gr; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); })();
@@ -1817,12 +1819,13 @@ function build() {
       const stripes = (arr, mat) => { const m = inst(new THREE.BoxGeometry(1, 0.02, 1), mat, arr.length); arr.forEach(([x, z, r, l, wd], i) => put(m, i, x, SY, z, r, l, 1, wd)); };
       stripes(wl, lineM); stripes(yl, yellowM);
 
-      // junctions: city grid + where the boulevard and the x = ±45 streets meet the ring road
+      // junctions: every crossing — city grid and wherever a street meets the ring road
       const J = [];
       VST.forEach(([x, wv]) => { HST.forEach(([z, wh]) => J.push([x, z, wv, wh])); if (Math.abs(x) >= 125) HSIDE.forEach(([z, wh]) => J.push([x, z, wv, wh])); });
-      [[0, 24], [45, 10], [-45, 10]].forEach(([x, wv]) => [RC.z1, RC.z0].forEach((z) => J.push([x, z, wv, RW])));
+      [[0, 24], [45, 10], [-45, 10]].forEach(([x, wv]) => [RC.z1, RC.z0].forEach((z) => J.push([x, z, wv, RW, [0, -Math.sign(z)]])));   // streets meeting the ring, front and back (T-junctions)
+      [13, -25].forEach((z) => [-1, 1].forEach((sx) => J.push([sx * RC.x, z, RW, 10, [-sx, 0]])));                          // side streets meeting the ring
       const P = [];                                                      // one signal pole per corner, two heads each
-      J.forEach(([x, z, wv, wh]) => [-1, 1].forEach((sx) => [-1, 1].forEach((sz) => P.push([x + sx * (wv / 2 + 0.7), z + sz * (wh / 2 + 0.7), sx, sz, Math.min(wv / 2, 5.5), Math.min(wh / 2, 5.5)]))));
+      J.forEach(([x, z, wv, wh, inn]) => [-1, 1].forEach((sx) => [-1, 1].forEach((sz) => (inn && sx * inn[0] + sz * inn[1] > 0) || P.push([x + sx * (wv / 2 + 0.7), z + sz * (wh / 2 + 0.7), sx, sz, Math.min(wv / 2, 5.5), Math.min(wh / 2, 5.5)]))));
       const n = P.length, poleM = std({ color: 0x2a2c30, roughness: 0.5, metalness: 0.6 }), headM = std({ color: 0x111214, roughness: 0.6 });
       const pole = inst(new THREE.CylinderGeometry(0.09, 0.11, 5.3, 8).translate(0, 2.65, 0), poleM, n);
       const arm = inst(new THREE.BoxGeometry(1, 0.1, 0.1), poleM, 2 * n);
