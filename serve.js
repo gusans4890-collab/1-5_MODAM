@@ -1,7 +1,7 @@
 // MODAM local server: serves this folder at http://localhost:8080 (YouTube & screen share need http, not file://)
 const http = require("http"), fs = require("fs"), path = require("path");
 const root = __dirname, port = Number(process.env.PORT) || 8080;
-const types = { ".html": "text/html; charset=utf-8", ".png": "image/png", ".jpg": "image/jpeg", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml" };
+const types = { ".html": "text/html; charset=utf-8", ".png": "image/png", ".jpg": "image/jpeg", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".ico": "image/x-icon" };
 http.createServer((req, res) => {
   let f = path.normalize(path.join(root, decodeURIComponent(req.url.split("?")[0])));
   if (!f.startsWith(root)) { res.writeHead(403); res.end(); return; }
